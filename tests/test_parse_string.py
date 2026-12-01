@@ -762,3 +762,24 @@ def test_quoted_object_member_follows(raw: str, expected: bool) -> None:
 
 def test_parse_string_empty_single_quoted_key() -> None:
     assert repair_json("{'': 1}") == '{"": 1}'
+
+
+def test_unescaped_quote_before_object_end_in_array() -> None:
+    raw = '[{"id": 1, "text": "Dr "Barker."}]'
+    result, logs = repair_json(raw, return_objects=True, logging=True)
+    assert result == [{"id": 1, "text": 'Dr "Barker."'}]
+    assert any("closing quote" in entry["text"] for entry in logs)
+    assert repair_json(raw, return_objects=True, strict=True) == result
+
+
+def test_quoted_text_and_literal_brace_before_object_end() -> None:
+    assert repair_json('[{"text": "Dr "Barker.""}]', return_objects=True) == [{"text": 'Dr "Barker."'}]
+    assert repair_json('[{"text": "Dr \\"Barker.\\"}"}]', return_objects=True, skip_json_loads=True) == [
+        {"text": 'Dr "Barker."}'}
+    ]
+
+
+@pytest.mark.parametrize("continuation", [" rest", ", rest"])
+def test_unescaped_quote_before_literal_object_array_delimiters(continuation: str) -> None:
+    raw = '[{"text": "Dr "Barker."}]' + continuation + '", "x": 1}]'
+    assert repair_json(raw, return_objects=True) == [{"text": 'Dr "Barker."}]' + continuation, "x": 1}]

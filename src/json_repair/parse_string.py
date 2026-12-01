@@ -30,6 +30,7 @@ class StringParseState:
     # Characters are collected in a list because appending to a str attribute copies it every time.
     string_acc: list[str] = field(default_factory=list)
     unmatched_delimiter: bool = False
+    closed_inner_delimiter: bool = False
     pending_inline_container: bool = False
     inline_container_stack: list[str] = field(default_factory=list)
     object_value_has_no_future_delimiter: bool = False
@@ -585,6 +586,7 @@ def _handle_right_delimiter_candidate(
 
     if state.unmatched_delimiter:
         state.unmatched_delimiter = False
+        state.closed_inner_delimiter = True
         next_char = _append_literal_char(self, state, char)
         return True, next_char, False
 
@@ -792,6 +794,20 @@ def _scan_string_body(
         if keep_inline_container_char:
             char = _append_literal_char(self, state, char)
             continue
+        if (
+            not self.stream_stable
+            and self.context.current == ContextValues.OBJECT_VALUE
+            and char == "}"
+            and state.closed_inner_delimiter
+            and not state.object_value_unmatched_opening_braces
+            and state.string_acc
+            and state.string_acc[-1] == outer_rstring_delimiter
+            and ContextValues.ARRAY in self.context.context
+            and self.get_char_at(array_end := self.scroll_whitespaces(idx=1)) == "]"
+            and self.get_char_at(self.scroll_whitespaces(idx=array_end + 1)) is None
+        ):
+            self.log("While parsing a string, inferred a missing closing quote before the object end")
+            break
         if (
             not self.stream_stable
             and self.context.current == ContextValues.OBJECT_VALUE
