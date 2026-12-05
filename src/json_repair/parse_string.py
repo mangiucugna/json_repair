@@ -36,7 +36,9 @@ class StringParseState:
     object_value_has_no_future_delimiter: bool = False
     lookahead_cache: dict[tuple[str, ...], tuple[int, int | None]] = field(default_factory=dict)
     object_value_unmatched_opening_braces: int = 0
-    regex_character_class_start: int | None = None
+    # Next unchecked character since the last opening bracket, or None outside a class.
+    regex_character_class_scan_index: int | None = None
+    regex_character_class_has_whitespace: bool = False
 
 
 def _outer_rstring_delimiter(state: StringParseState) -> str:
@@ -128,9 +130,10 @@ def _append_string_content(state: StringParseState, content: str) -> None:
         elif char == "}" and state.object_value_unmatched_opening_braces:
             state.object_value_unmatched_opening_braces -= 1
         elif char == "[":
-            state.regex_character_class_start = start_index + offset + 1
+            state.regex_character_class_scan_index = start_index + offset + 1
+            state.regex_character_class_has_whitespace = False
         elif char == "]":
-            state.regex_character_class_start = None
+            state.regex_character_class_scan_index = None
 
 
 def _quote_belongs_to_regex_character_class(
@@ -142,11 +145,15 @@ def _quote_belongs_to_regex_character_class(
     Returns:
         Whether the quote is inside a compact character class.
     """
-    start = state.regex_character_class_start
-    if start is None or any(char.isspace() for char in state.string_acc[start:]):
+    start = state.regex_character_class_scan_index
+    if start is None or state.regex_character_class_has_whitespace:
+        return False
+    state.regex_character_class_has_whitespace = any(char.isspace() for char in state.string_acc[start:])
+    state.regex_character_class_scan_index = len(state.string_acc)
+    if state.regex_character_class_has_whitespace:
         return False
 
-    closing_bracket_idx = self.skip_to_character("]", idx=1)
+    closing_bracket_idx = _cached_skip_to_character(self, state, "]", idx=1)
     return self.get_char_at(closing_bracket_idx) == "]"
 
 

@@ -309,6 +309,18 @@ def test_unicode_escaped_brackets_update_regex_class_state(raw: str, expected: s
     assert any("bare quote inside a regex character class" in entry["text"] for entry in logs) is inside_class
 
 
+@pytest.mark.parametrize("whitespace", [" ", "\u2003", r"\u0020"])
+def test_whitespace_disables_regex_character_class_after_bare_quote(whitespace: str) -> None:
+    raw = '{"a":"[x"y' + whitespace + 'z", "b":1]}'
+    _, logs = repair_json(raw, return_objects=True, skip_json_loads=True, logging=True)
+    assert sum("bare quote inside a regex character class" in entry["text"] for entry in logs) == 1
+
+
+def test_many_bare_quotes_inside_regex_character_class_are_preserved() -> None:
+    value = "a[a" + 'a"' * 500 + "a]"
+    assert repair_json('{"k":"' + value + '"}', return_objects=True) == {"k": value}
+
+
 def test_parse_string_still_closes_regular_object_members_after_quoted_values() -> None:
     assert repair_json('{"first": "value", "second": "next"}', return_objects=True, skip_json_loads=True) == {
         "first": "value",

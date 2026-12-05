@@ -206,6 +206,7 @@ def test_schema_repair_performance(
         pytest.param(array_object_string_with_many_brackets, False, 0.25, id="brackets-in-string"),
         pytest.param(unclosed_object_string_with_many_braces, True, 1, id="braces-in-string"),
         pytest.param(table_rows_after_missing_row_bracket, True, 0.25, id="table-row-continuations"),
+        pytest.param('{"k": "a[a' + 'a"' * 5_000 + 'a]"}', True, 0.25, id="character-class-bare-quotes"),
         pytest.param(long_prose_before_json, False, 0.01, id="prose-before-json"),
         pytest.param(parenthesized_prose_lines_before_json, False, 0.25, id="parenthesized-prose"),
     ],
