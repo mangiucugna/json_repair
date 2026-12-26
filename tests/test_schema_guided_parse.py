@@ -122,6 +122,23 @@ Alternative: {"name": "Bob", "age": 40}"""
     assert any(log["text"] == "Skipped top-level fragment that did not match schema while salvaging" for log in logs)
 
 
+def test_schema_salvage_tracks_values_after_top_level_comments() -> None:
+    schema = {"type": "object", "required": ["name"]}
+    repaired, logs = cast(
+        "tuple[object, list[dict[str, str]]]",
+        repair_json(
+            '# first\n{"other": 1}\n# second\n{"name": "Alice"}',
+            schema=schema,
+            skip_json_loads=True,
+            logging=True,
+            schema_repair_mode="salvage",
+        ),
+    )
+    assert repaired == {"name": "Alice"}
+    assert sum("Found line comment" in log["text"] for log in logs) == 2
+    assert sum("Skipped top-level fragment" in log["text"] for log in logs) == 1
+
+
 def test_schema_salvage_skips_list_fragment_before_matching_object() -> None:
     pytest.importorskip("jsonschema")
     schema = {

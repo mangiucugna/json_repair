@@ -11,6 +11,7 @@ from .parse_number import parse_number as _parse_number
 from .parse_object import parse_object as _parse_object
 from .parse_string import parse_string as _parse_string
 from .parser_parenthesized import parenthesized_is_explicit_tuple, top_level_parenthesized_can_start_value
+from .parser_schema import resolve_parser_schema
 from .utils.constants import STRING_DELIMITERS, JSONReturnType
 from .utils.json_context import ContextValues, JsonContext
 from .utils.object_comparer import ObjectComparer
@@ -308,12 +309,11 @@ class JSONParser:
                     stack.enter_context(self.context.enter(context_value))
                 return self.parse_json(schema, path, finalize_schema, record_top_level_value)
 
-        repairer, schema = self._resolve_schema_for_parse(schema)
+        repairer, schema = resolve_parser_schema(self.schema_repairer, schema)
         check_initial_quote = self.index == 0 and self.context.empty
 
         while True:
             char = self.get_char_at()
-            # None means that we are at the end of the string provided
             if char is None:
                 return ""
             if (
@@ -323,116 +323,53 @@ class JSONParser:
             ):
                 parsed_suffix, value = self._try_parse_valid_json_value()
                 if parsed_suffix:
-                    return self._finalize_parsed_value(
-                        value,
-                        repairer=repairer,
-                        schema=schema,
-                        path=path,
-                        finalize_schema=finalize_schema,
-                        record_top_level_value=record_top_level_value,
-                    )
-            # <object> starts with '{'
+                    break
             if char == "{":
                 self.index += 1
                 value = self.parse_object(schema, path) if repairer else self.parse_object()
-                return self._finalize_parsed_value(
-                    value,
-                    repairer=repairer,
-                    schema=schema,
-                    path=path,
-                    finalize_schema=finalize_schema,
-                    record_top_level_value=record_top_level_value,
-                )
-            # <array> starts with '['
+                break
             if char == "[":
                 self.index += 1
                 value = self.parse_array(schema, path) if repairer else self.parse_array()
-                return self._finalize_parsed_value(
-                    value,
-                    repairer=repairer,
-                    schema=schema,
-                    path=path,
-                    finalize_schema=finalize_schema,
-                    record_top_level_value=record_top_level_value,
-                )
-            # Python tuple literals and grouped values start with '('
+                break
             if char == "(":
-                # Keep top-level tuple detection conservative so inline prose like
-                # "note (clarification):" does not hijack later JSON blocks.
+                # Avoid treating inline prose as a top-level parenthesized value.
                 if not self.context.empty or self.top_level_parenthesized_can_start_value():
                     value = self.parse_parenthesized(schema, path) if repairer else self.parse_parenthesized()
-                    return self._finalize_parsed_value(
-                        value,
-                        repairer=repairer,
-                        schema=schema,
-                        path=path,
-                        finalize_schema=finalize_schema,
-                        record_top_level_value=record_top_level_value,
-                    )
+                    break
                 self.index += 1
                 continue
-            # <string> starts with a quote
             if not self.context.empty and (char in STRING_DELIMITERS or char.isalpha()):
                 value = self.parse_string()
-                return self._finalize_parsed_value(
-                    value,
-                    repairer=repairer,
-                    schema=schema,
-                    path=path,
-                    finalize_schema=finalize_schema,
-                    record_top_level_value=record_top_level_value,
-                )
-            # <number> starts with [0-9] or minus
+                break
             if not self.context.empty and (char.isdigit() or char in {"-", "."}):
                 value = self.parse_number()
-                return self._finalize_parsed_value(
-                    value,
-                    repairer=repairer,
-                    schema=schema,
-                    path=path,
-                    finalize_schema=finalize_schema,
-                    record_top_level_value=record_top_level_value,
-                )
+                break
             if char in {"#", "/"}:
                 value = self.parse_comment(record_top_level_value)
-                return self._finalize_parsed_value(
-                    value, repairer=repairer, schema=schema, path=path, finalize_schema=finalize_schema
-                )
-            # Only probe a missing brace when normal dispatch would discard the
-            # initial quote; later quoted prose must not start this recovery.
+                # The recursive parse records whether a top-level value was found.
+                record_top_level_value = False
+                break
+            # Only probe the initial quote; later quoted prose must not start this recovery.
             if char in STRING_DELIMITERS and check_initial_quote:
                 check_initial_quote = False
                 parsed_object, value = self._try_parse_missing_opening_object(char)
                 if parsed_object:
-                    return self._finalize_parsed_value(
-                        value,
-                        repairer=repairer,
-                        schema=schema,
-                        path=path,
-                        finalize_schema=finalize_schema,
-                        record_top_level_value=record_top_level_value,
-                    )
-            # If everything else fails, we just ignore and move on
+                    break
             self.index += 1
             if self.context.empty and isinstance(self.json_str, str):
                 pattern = TOP_LEVEL_VALUE_OR_QUOTE_START if check_initial_quote else TOP_LEVEL_VALUE_START
                 match = pattern.search(self.json_str, self.index)
                 self.index = match.start() if match else len(self.json_str)
 
-    def _resolve_schema_for_parse(
-        self,
-        schema: dict[str, Any] | bool | None,
-    ) -> tuple["SchemaRepairer | None", dict[str, Any] | bool | None]:
-        repairer = self.schema_repairer if schema is not None and schema is not True else None
-        if repairer is None:
-            return None, schema
-
-        schema = repairer.resolve_schema(schema)
-        if schema is True:
-            return None, schema
-        if schema is False:
-            raise ValueError("Schema does not allow any values.")
-        return repairer, schema
+        return self._finalize_parsed_value(
+            value,
+            repairer=repairer,
+            schema=schema,
+            path=path,
+            finalize_schema=finalize_schema,
+            record_top_level_value=record_top_level_value,
+        )
 
     def _finalize_parsed_value(
         self,

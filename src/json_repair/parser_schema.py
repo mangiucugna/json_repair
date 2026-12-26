@@ -33,17 +33,24 @@ def tuple_item_schema(config: ArraySchemaConfig, index: int) -> tuple[object | N
     return config.additional_items, True
 
 
+def resolve_parser_schema(
+    repairer: SchemaRepairer | None,
+    schema: dict[str, Any] | bool | None,
+) -> tuple[SchemaRepairer | None, dict[str, Any] | bool | None]:
+    if repairer is None or schema is None or schema is True:
+        return None, schema
+    schema = repairer.resolve_schema(schema)
+    if schema is False:
+        raise ValueError("Schema does not allow any values.")
+    return (None if schema is True else repairer), schema
+
+
 def resolve_parser_object_schema(
     repairer: SchemaRepairer | None,
     schema: dict[str, Any] | bool | None,
 ) -> tuple[SchemaRepairer | None, dict[str, Any] | bool | None, ObjectSchemaConfig | None]:
-    if repairer is None or schema is None or schema is True:
-        return None, schema, None
-
-    schema = repairer.resolve_schema(schema)
-    if schema is False:
-        raise ValueError("Schema does not allow any values.")
-    if schema is True or not repairer.is_object_schema(schema):
+    repairer, schema = resolve_parser_schema(repairer, schema)
+    if repairer is None or not isinstance(schema, dict) or not repairer.is_object_schema(schema):
         return None, schema, None
     return repairer, schema, object_schema_config(schema)
 
@@ -52,13 +59,8 @@ def resolve_parser_array_schema(
     repairer: SchemaRepairer | None,
     schema: dict[str, Any] | bool | None,
 ) -> tuple[SchemaRepairer | None, dict[str, Any] | bool | None, ArraySchemaConfig | None]:
-    if repairer is None or schema is None or schema is True:
-        return None, schema, None
-
-    schema = repairer.resolve_schema(schema)
-    if schema is False:
-        raise ValueError("Schema does not allow any values.")
-    if schema is True or not repairer.is_array_schema(schema):
+    repairer, schema = resolve_parser_schema(repairer, schema)
+    if repairer is None or not isinstance(schema, dict) or not repairer.is_array_schema(schema):
         return None, schema, None
     return repairer, schema, array_schema_config(schema)
 
