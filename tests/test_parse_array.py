@@ -11,6 +11,24 @@ def test_parse_array() -> None:
     assert repair_json("[[1\n\n]") == "[[1]]"
 
 
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ('{"a": ["" ], "b": 1', {"a": [""], "b": 1}),
+        ('[true, "" ]', [True, ""]),
+        ('["" , 1]', ["", 1]),
+        ("[{} ,\n []\n]", [{}, []]),
+    ],
+)
+@pytest.mark.parametrize("strict", [False, True])
+@pytest.mark.parametrize("skip_json_loads", [False, True])
+def test_array_preserves_empty_items_followed_by_whitespace(
+    raw: str, expected: object, strict: bool, skip_json_loads: bool
+) -> None:
+    assert repair_json(raw, return_objects=True, strict=strict, skip_json_loads=skip_json_loads) == expected
+    assert load(StringIO(raw), strict=strict, skip_json_loads=skip_json_loads, chunk_length=2) == expected
+
+
 def test_parse_array_edge_cases() -> None:
     assert repair_json("[{]") == "[]"
     assert repair_json("[") == "[]"
