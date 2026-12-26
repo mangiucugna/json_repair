@@ -778,6 +778,7 @@ def _scan_string_body(
                 else classify_object_value_comma(
                     self,
                     cached_skip_to_character,
+                    missing_quotes=state.missing_quotes,
                 )
             )
             if comma_classification == "member":

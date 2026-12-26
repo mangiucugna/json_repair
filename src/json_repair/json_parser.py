@@ -100,6 +100,8 @@ class JSONParser:
         self.array_quote_scan: tuple[str | StringFileWrapper, str, int, int, list[int]] | None = None
         # Remember the rows already checked across successive table continuations.
         self.row_length_scan: tuple[list[JSONReturnType], int, int | None, bool] | None = None
+        # Reuse multiline member lookahead across values from the same input.
+        self.multiline_member_scan: tuple[str | StringFileWrapper, dict[int, bool]] | None = None
 
     def parse(
         self,

@@ -14,7 +14,11 @@ from src.json_repair.parse_string import (
     _starts_nested_inline_container,
     _try_parse_simple_quoted_string,
 )
-from src.json_repair.parse_string_helpers.object_value_context import update_inline_container_stack
+from src.json_repair.parse_string_helpers.object_value_context import (
+    _multiline_member_chain,
+    _valid_member_continuation,
+    update_inline_container_stack,
+)
 from src.json_repair.utils.json_context import ContextValues
 from src.json_repair.utils.string_file_wrapper import StringFileWrapper
 from tests.utils.string_cases import FENCED_SNIPPET_CASES, FENCED_SNIPPET_IDS
@@ -214,6 +218,110 @@ def test_parse_string_keeps_colon_prose_inside_wrapped_valid_json() -> None:
     repaired, logs = repair_json(raw, return_objects=True, logging=True)
     assert repaired == expected
     assert not any("comma that starts the next object member" in log["text"] for log in logs)
+
+
+@pytest.mark.parametrize(
+    ("ending", "expected_country"),
+    [('"baz"', "baz"), ('{"value": 1}', {"value": 1}), ('["x", "y"]', ["x", "y"])],
+)
+@pytest.mark.parametrize("strict", [False, True])
+@pytest.mark.parametrize("skip_json_loads", [False, True])
+def test_multiline_bare_members_before_structured_value(
+    ending: str, expected_country: object, strict: bool, skip_json_loads: bool
+) -> None:
+    raw = "{name: foo,\n city: bar,\n country: " + ending + "}"
+    expected = {"name": "foo", "city": "bar", "country": expected_country}
+    assert repair_json(raw, return_objects=True, strict=strict, skip_json_loads=skip_json_loads) == expected
+    assert load(StringIO(raw), strict=strict, skip_json_loads=skip_json_loads, chunk_length=16) == expected
+
+
+def test_multiline_quoted_prose_is_not_split_into_members() -> None:
+    raw = '{"text": "first,\n city: bar,\n and more"}'
+    assert repair_json(raw, return_objects=True, skip_json_loads=True) == {"text": "first,\n city: bar,\n and more"}
+
+
+@pytest.mark.parametrize("strict", [False, True])
+def test_multiline_bare_prose_with_quoted_phrase_is_not_split(strict: bool) -> None:
+    raw = '{text: first,\n city: bar,\n note: "hello" is prose}'
+    result = repair_json(raw, return_objects=True, skip_json_loads=True, strict=strict)
+    assert result == {"text": "first,\n city: bar", "note": "hello"}
+
+
+@pytest.mark.parametrize("anchor", ['"baz"', '{"country": "baz"}', '["baz"]'])
+@pytest.mark.parametrize("strict", [False, True])
+def test_multiline_members_before_value_with_following_members(anchor: str, strict: bool) -> None:
+    raw = "{name: foo,\n city: bar,\n country: " + anchor + ', extra: 1, "enabled": true}'
+    expected_country = {'"baz"': "baz", '{"country": "baz"}': {"country": "baz"}, '["baz"]': ["baz"]}[anchor]
+    expected = {"name": "foo", "city": "bar", "country": expected_country, "extra": 1, "enabled": True}
+    assert repair_json(raw, return_objects=True, strict=strict) == expected
+    assert load(StringIO(raw), strict=strict, chunk_length=16) == expected
+
+
+@pytest.mark.parametrize("continuation", [", extra: 1 and more}", ', extra: "unfinished}', ", extra}"])
+def test_multiline_prose_with_invalid_continuation(continuation: str) -> None:
+    raw = '{text: first,\n city: bar,\n note: "hello"' + continuation
+    result = repair_json(raw, return_objects=True, skip_json_loads=True)
+    assert isinstance(result, dict)
+    assert result["text"] == "first,\n city: bar"
+
+
+@pytest.mark.parametrize("continuation", ["", ", ", ', "unterminated', ", @: 1}"])
+def test_member_continuation_rejects_truncated_or_invalid_input(continuation: str) -> None:
+    assert not _valid_member_continuation(continuation, 0)
+
+
+def test_member_continuation_accepts_whitespace_before_colon() -> None:
+    assert _valid_member_continuation(", key  : 1}", 0)
+
+
+@pytest.mark.parametrize("count", [3, 5, 20])
+@pytest.mark.parametrize("strict", [False, True])
+def test_multiline_chain_of_bare_members(count: int, strict: bool) -> None:
+    raw = "{" + "".join(f"key{i}: value{i},\n" for i in range(count)) + 'last: "end"}'
+    expected = {**{f"key{i}": f"value{i}" for i in range(count)}, "last": "end"}
+    assert repair_json(raw, return_objects=True, skip_json_loads=True, strict=strict) == expected
+    assert load(StringIO(raw), skip_json_loads=True, strict=strict, chunk_length=16) == expected
+
+
+def test_multiline_chain_cache_avoids_repeated_suffix_scans() -> None:
+    class CharacterCountingParser(JSONParser):
+        calls = 0
+        lookahead_distance = 0
+
+        def get_char_at(self, count: int = 0) -> str | None:
+            self.calls += 1
+            return super().get_char_at(count)
+
+        def skip_to_character(self, character: str | list[str], idx: int = 0) -> int:
+            end = super().skip_to_character(character, idx)
+            self.lookahead_distance += end - idx
+            return end
+
+    count = 500
+    raw = "{" + "".join(f"key{i}: value{i},\n" for i in range(count)) + 'last: "end"}'
+    parser = CharacterCountingParser(raw, json_fd=None, logging=False)
+    result = parser.parse()
+    assert isinstance(result, dict)
+    assert len(result) == count + 1
+    assert parser.calls < len(raw) * 30
+    assert parser.lookahead_distance < len(raw) * 10
+
+
+@pytest.mark.parametrize(
+    ("raw", "key_idx", "value_idx"),
+    [
+        (', city: bar,\n x: "ok"}', 2, 7),
+        (',\n city: bar\n x: "ok"}', 3, 8),
+        (',\n city: bar, x: "ok"}', 3, 8),
+        (',\n city: bar,\n : "ok"}', 3, 8),
+        (',\n city: bar,\n x "ok"}', 3, 8),
+        (",\n city: bar,\n x: bare}", 3, 8),
+        (',\n city: bar,\n x: "unfinished}', 3, 8),
+    ],
+)
+def test_multiline_member_chain_rejects_weak_evidence(raw: str, key_idx: int, value_idx: int) -> None:
+    parser = JSONParser(raw, json_fd=None, logging=False)
+    assert not _multiline_member_chain(parser, key_idx, value_idx)
 
 
 def test_parse_string_keeps_code_like_content_inside_valid_json() -> None:

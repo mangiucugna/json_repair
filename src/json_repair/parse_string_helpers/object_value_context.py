@@ -1,3 +1,4 @@
+import json
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Literal
 
@@ -38,6 +39,8 @@ def _bare_member_has_recoverable_value(
 def classify_object_value_comma(
     parser: "JSONParser",
     cached_skip_to_character: Callable[[str | list[str], int], int] | None = None,
+    *,
+    missing_quotes: bool = False,
 ) -> ObjectValueCommaClassification:
     skip_to_character = cached_skip_to_character or parser.skip_to_character
     next_idx = parser.scroll_whitespaces(idx=1)
@@ -70,10 +73,9 @@ def classify_object_value_comma(
                 break
             bare_key_idx += 1
         bare_key_idx = parser.scroll_whitespaces(idx=bare_key_idx)
-        if parser.get_char_at(bare_key_idx) == ":" and _bare_member_has_recoverable_value(
-            parser,
-            bare_key_idx + 1,
-            skip_to_character,
+        if parser.get_char_at(bare_key_idx) == ":" and (
+            (missing_quotes and _multiline_member_chain(parser, next_idx, bare_key_idx + 1))
+            or _bare_member_has_recoverable_value(parser, bare_key_idx + 1, skip_to_character)
         ):
             return "member"
 
@@ -92,6 +94,106 @@ def classify_object_value_comma(
         return "string"
     key_end_idx = parser.scroll_whitespaces(idx=key_end_idx + 1)
     return "member" if parser.get_char_at(key_end_idx) == ":" else "string"
+
+
+def _multiline_member_chain(parser: "JSONParser", key_idx: int, value_idx: int) -> bool:
+    cached = parser.multiline_member_scan
+    if cached is None or cached[0] is not parser.json_str:
+        cached = (parser.json_str, {})
+        parser.multiline_member_scan = cached
+    results = cached[1]
+    visited: list[int] = []
+
+    def scan(comma_idx: int, next_key: int, value_start: int) -> bool:
+        while True:
+            absolute_comma = parser.index + comma_idx
+            if absolute_comma in results:
+                return results[absolute_comma]
+            visited.append(absolute_comma)
+            # Separate lines and a recognizable following member distinguish this from prose.
+            if not any(parser.get_char_at(j) in {"\n", "\r"} for j in range(comma_idx + 1, next_key)):
+                return False
+            i = value_start
+            has_value = False
+            while (char := parser.get_char_at(i)) is not None and char not in {
+                ",",
+                "\n",
+                "\r",
+                *STRING_DELIMITERS,
+                "{",
+                "[",
+                "}",
+            }:
+                has_value |= not char.isspace()
+                i += 1
+            if parser.get_char_at(i) != "," or not has_value:
+                return False
+            comma_idx = i
+            next_key = parser.scroll_whitespaces(idx=i + 1)
+            i = next_key
+            while (char := parser.get_char_at(i)) is not None and (char.isalnum() or char in {"_", "-"}):
+                i += 1
+            if i == next_key:
+                return False
+            i = parser.scroll_whitespaces(idx=i)
+            if parser.get_char_at(i) != ":":
+                return False
+            value_start = parser.scroll_whitespaces(idx=i + 1)
+            if parser.get_char_at(value_start) in {'"', "{", "["}:
+                if not any(parser.get_char_at(j) in {"\n", "\r"} for j in range(comma_idx + 1, next_key)):
+                    return False
+                # Bound speculative parsing and retain existing behavior if inconclusive.
+                start = parser.index + value_start
+                fragment = parser.json_str[start : start + 4096]
+                try:
+                    _, end = json.JSONDecoder().raw_decode(fragment)
+                except (ValueError, RecursionError):
+                    return False
+                return _valid_member_continuation(fragment, end)
+
+    result = scan(0, key_idx, value_idx)
+    results.update(dict.fromkeys(visited, result))
+    return result
+
+
+def _valid_member_continuation(fragment: str, offset: int) -> bool:
+    decoder = json.JSONDecoder()
+    while True:
+        while offset < len(fragment) and fragment[offset].isspace():
+            offset += 1
+        if offset == len(fragment):
+            return False
+        if fragment[offset] == "}":
+            return True
+        if fragment[offset] != ",":
+            return False
+        offset += 1
+        while offset < len(fragment) and fragment[offset].isspace():
+            offset += 1
+        if offset == len(fragment):
+            return False
+        if fragment[offset] == '"':
+            try:
+                _, offset = decoder.raw_decode(fragment, offset)
+            except (ValueError, RecursionError):
+                return False
+        else:
+            start = offset
+            while offset < len(fragment) and (fragment[offset].isalnum() or fragment[offset] in {"_", "-"}):
+                offset += 1
+            if offset == start:
+                return False
+        while offset < len(fragment) and fragment[offset].isspace():
+            offset += 1
+        if offset == len(fragment) or fragment[offset] != ":":
+            return False
+        offset += 1
+        while offset < len(fragment) and fragment[offset].isspace():
+            offset += 1
+        try:
+            _, offset = decoder.raw_decode(fragment, offset)
+        except (ValueError, RecursionError):
+            return False
 
 
 def update_inline_container_stack(

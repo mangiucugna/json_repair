@@ -12,6 +12,7 @@
 - For releases, align `pyproject.toml` and `CITATION.cff`, use semantic versioning, and run `uvx twine check dist/*` after building. Preserve sdist test exclusion and the `json_repair` package-data key for `py.typed`.
 
 ## Parser and schema contracts
+- JSON repair is heuristic: aim to recover common malformed inputs, not every possible input at any cost. Some inputs are too ambiguous or damaged to recover reliably; weigh new repairs against false positives, performance, and complexity.
 - Preserve standard-library behavior for valid JSON, including in strict mode; `skip_json_loads=True` explicitly opts out. `load(fd)` starts at the descriptor's current position.
 - Preserve the parser's logging no-op when logging is disabled to avoid branching at each log call.
 - Keep repair heuristics conservative in strict mode and log automatic corrections. Preserve malformed-input behavior and context lifetimes when refactoring; use existing regression tests to cover specific cases.

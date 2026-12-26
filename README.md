@@ -59,6 +59,8 @@ I searched for a lightweight python package that was able to reliably fix this p
 
 *So I wrote one*
 
+JSON repair relies on heuristics to infer the most likely structure of malformed input. It aims to recover common errors, not every possible input at any cost: some JSON is too damaged or ambiguous to recover reliably. A repair can be valid JSON without matching the original intent, so check the result when its meaning matters.
+
 # Supported use cases
 
 ### Fixing Syntax Errors in JSON
