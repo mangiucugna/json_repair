@@ -3,6 +3,7 @@ from bisect import bisect_right
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, cast
 
+from .parse_string_helpers.object_key_context import next_member_after_comma
 from .parse_string_helpers.object_value_context import classify_object_value_comma, update_inline_container_stack
 from .parse_string_helpers.parse_boolean_or_null import parse_boolean_or_null
 from .parse_string_helpers.parse_json_llm_block import parse_json_llm_block
@@ -96,7 +97,9 @@ def _try_parse_simple_quoted_string(self: "JSONParser") -> str | None:
 
     current_context = self.context.current
     if current_context == ContextValues.OBJECT_KEY:
-        if next_char != ":":
+        if next_char != ":" and not (
+            next_char == "," and not self.stream_stable and next_member_after_comma(self, next_index - self.index)
+        ):
             return None
     elif current_context == ContextValues.OBJECT_VALUE:
         if next_char not in {",", "}", None}:

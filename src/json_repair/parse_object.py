@@ -1,5 +1,6 @@
 from typing import TYPE_CHECKING, Any, cast
 
+from .parse_string_helpers.object_key_context import next_member_after_comma
 from .parser_schema import ObjectSchemaConfig, resolve_parser_object_schema
 from .utils.constants import MISSING_VALUE, STRING_DELIMITERS, JSONReturnType
 from .utils.json_context import ContextValues
@@ -487,7 +488,8 @@ def parse_object(
                 "While parsing an object we missed a : after a key",
             )
 
-        self.index += 1
+        if char != "," or self.stream_stable or not next_member_after_comma(self, 0):
+            self.index += 1
         prop_schema, extra_schemas, drop_property = _resolve_object_property_schema(
             self,
             schema_repairer,
