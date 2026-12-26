@@ -492,7 +492,7 @@ wheels = [
 
 [[package]]
 name = "json-repair"
-version = "0.64.10"
+version = "0.64.11"
 source = { editable = "." }
 
 [package.optional-dependencies]
