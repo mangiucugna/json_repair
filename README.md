@@ -1,3 +1,5 @@
+[![Star History Rank](https://api.star-history.com/badge?repo=mangiucugna/json_repair&type=rank)](https://www.star-history.com/mangiucugna/json_repair)
+
 [![PyPI](https://img.shields.io/pypi/v/json-repair)](https://pypi.org/project/json-repair/)
 ![Python version](https://img.shields.io/badge/python-3.10+-important)
 [![PyPI downloads](https://img.shields.io/pypi/dm/json-repair)](https://pypi.org/project/json-repair/)
