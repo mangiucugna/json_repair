@@ -23,6 +23,7 @@
 - Treat schemas as untrusted: limit recursion or raise controlled `ValueError`; never execute user-supplied `patternProperties` regexes. Normalize top-level `RecursionError` to `ValueError`.
 - Schema repair modes are `standard` and opt-in `salvage`. Salvage requires strong structural evidence, never infers semantic property renames, and may select the first schema-valid sequential fragment but not an item from an actual top-level array.
 - Guard against repeated string lookahead scans on long malformed inputs; test meaningful performance regressions when changing that code.
+- Before adding a performance optimization for malformed input, establish that the triggering shape is plausible in real use or has a demonstrated practical impact. Test representative neighboring inputs and weigh the benefit against added state, complexity, and maintenance cost. A synthetic benchmark or poor asymptotic scaling alone does not justify a fix; leave contrived cases unfixed when the tradeoff is unfavorable. Large inputs alone are not contrived.
 
 ## Instructions for Code Reviewer
 
