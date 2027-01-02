@@ -1,3 +1,4 @@
+import json
 from typing import Literal, cast
 
 import pytest
@@ -233,6 +234,20 @@ def test_schema_applies_to_valid_json_without_skip_json_loads() -> None:
 
     with pytest.raises(ValueError, match="does not match"):
         repair_json('"bbb"', schema={"type": "string", "pattern": "^a+$"}, return_objects=True)
+
+
+@pytest.mark.parametrize("skip_json_loads", [False, True])
+@pytest.mark.parametrize("value", ["NaN", "nan", "inf", "-Infinity", "1e400"])
+def test_schema_number_rejects_nonfinite_strings_and_union_preserves_them(value: str, skip_json_loads: bool) -> None:
+    raw = json.dumps({"score": value})
+    schema = {"type": "object", "properties": {"score": {"type": "number", "minimum": 0, "maximum": 10}}}
+    with pytest.raises(ValueError, match=r"Expected number at \$\.score\."):
+        repair_json(raw, schema=schema, skip_json_loads=skip_json_loads)
+
+    union_schema = {"type": "object", "properties": {"score": {"type": ["number", "string"]}}}
+    assert repair_json(raw, schema=union_schema, skip_json_loads=skip_json_loads, return_objects=True) == {
+        "score": value
+    }
 
 
 def test_schema_union_branch_keeps_root_defs_scope_during_repair() -> None:

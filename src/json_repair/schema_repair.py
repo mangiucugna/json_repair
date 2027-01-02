@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 import importlib
 import json
+import math
 from functools import lru_cache
 from typing import Any, Literal, cast
 
@@ -774,6 +775,8 @@ class SchemaRepairer:
                     float_value = float(value)
                 except ValueError as exc:
                     raise ValueError(f"Expected number at {path}.") from exc
+                if not math.isfinite(float_value):
+                    raise ValueError(f"Expected number at {path}.")
                 self._log("Coerced string to number", path)
                 return float_value
             raise ValueError(f"Expected number at {path}.")
